@@ -1,4 +1,4 @@
-importScripts('core.js?v=11','codec.js?v=11','param.js?v=11');
+importScripts('core.js?v=12','codec.js?v=12','param.js?v=12');
 self.onmessage=({data:d})=>{try{
 const p=value=>postMessage({type:'progress',value});let model,restored,json,repaired=0;
 if(d.action==='param'){

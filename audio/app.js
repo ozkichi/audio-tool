@@ -42,7 +42,7 @@ $('seek').onchange=()=>seek(Number($('seek').value));
 for(const kind of ['restored','reference'])$(kind+'Volume').oninput=()=>{$(kind+'Level').value=$(kind+'Volume').value+'%';applyVolumes();};
 function handle(d){settingsDirty=false;stopAnimation();lastFormula='';resetPlayback();model=d.model;restored=d.restored;json=d.json;$('block').max=model.channels[0].length-1;$('block').value=0;$('channel').replaceChildren(...model.channels.map((_,i)=>new Option(i+1,i)));$('mode').value='restored';$('mode').options[1].textContent=source?referenceKind:'原音なし';$('mode').options[1].disabled=!source;$('mode').options[2].disabled=!source;$('referenceLabel').textContent=source?referenceKind:'原音';updatePlayer();render();const s=new Blob([json]).size;let msg=(model.length/model.sampleRate).toFixed(2)+'秒 / '+model.sampleRate+'Hz / '+model.channels.length+'ch / 数式 '+(s<1024?s+'B':(s/1024).toFixed(1)+'KB');if(model.format==='wave-formula/3'){const counts=model.channels.flat().map(b=>b[0].length);msg+=' / 式 '+counts.reduce((a,b)=>a+b,0)+'個 (平均 '+(counts.reduce((a,b)=>a+b,0)/counts.length).toFixed(1)+' / 区間) / '+(model.mode==='auto'&&(model.retainedPercent??100)===100&&!model.recovery&&!d.repaired?'16bit可逆':'近似');}if(model.retainedPercent!==undefined)msg+=' / 保存率 '+model.retainedPercent+'%';if(source&&referenceKind==='原音')msg+=' / RMS誤差 '+C.metric(source,restored).rms.toExponential(2);if(d.repaired)msg+=' / 欠損 '+d.repaired+' 箇所を推定補完';else if(model.recovery)msg+=' / 推定補完済み';status(msg);}
 $('mode').onchange=()=>{if(!model)return;applyVolumes();render(true);};
-function run(d){busy=true;controls();return new Promise((resolve,reject)=>{worker=new Worker('worker.js?v=11');worker.onmessage=({data:e})=>{if(e.type==='progress')status('処理中 '+Math.round(e.value*100)+'%');else{worker.terminate();worker=null;e.type==='result'?resolve(e):reject(Error(e.message));}};worker.onerror=e=>{worker.terminate();worker=null;reject(Error(e.message||'処理に失敗'));};worker.postMessage(d,d.channels?.map(a=>a.buffer).filter(Boolean)||[]);});}
+function run(d){busy=true;controls();return new Promise((resolve,reject)=>{worker=new Worker('worker.js?v=12');worker.onmessage=({data:e})=>{if(e.type==='progress')status('処理中 '+Math.round(e.value*100)+'%');else{worker.terminate();worker=null;e.type==='result'?resolve(e):reject(Error(e.message));}};worker.onerror=e=>{worker.terminate();worker=null;reject(Error(e.message||'処理に失敗'));};worker.postMessage(d,d.channels?.map(a=>a.buffer).filter(Boolean)||[]);});}
 $('clear').onclick=()=>{if(busy)return;$('audio').value='';$('import').value='';decodedCache=null;clearResult();status('音声または数式ファイルを選択。');controls();};
 function changed(){if(model&&$('audio').files.length){settingsDirty=true;pausePlayback();status('設定を変更しました。変換を押してから保存してください。');}controls();}
 $('method').onchange=()=>{$('setting').hidden=$('method').value!=='manual';changed();};
@@ -52,7 +52,18 @@ async function decodedAudio(f){
  if(decodedCache?.file===f){status('読み込み済みの音声を再利用');return decodedCache;}
  status('音声読込中');
  let a=await new OfflineAudioContext(1,1,44100).decodeAudioData(await f.arrayBuffer()),ch=Math.min(a.numberOfChannels,2),rate=a.sampleRate;
- const maxRate=Math.floor(C.MAX/(a.duration*ch));if(maxRate<rate){rate=[44100,32000,22050,16000,11025,8000].find(r=>r<=maxRate);if(!rate)throw Error('音声が長すぎます。短いファイルにしてください。');const ctx=new OfflineAudioContext(ch,Math.max(1,Math.floor(a.duration*rate)),rate),node=ctx.createBufferSource();node.buffer=a;node.connect(ctx.destination);node.start();a=await ctx.startRendering();}
+ const inputChannels=ch,inputRate=rate;
+ // Keep stereo if possible. If even 8 kHz will not fit, use a mono mix
+ // before refusing; do not truncate the recording.
+ let maxRate=Math.floor(C.MAX/(a.duration*ch));
+ if(maxRate<8000&&ch>1){ch=1;maxRate=Math.floor(C.MAX/a.duration);}
+ if(maxRate<8000)throw Error('音声が長すぎます（最大約33分）。');
+ rate=Math.min(rate,maxRate);
+ if(rate!==inputRate||ch!==inputChannels){
+  status('長時間音声を再サンプリング中');
+  const ctx=new OfflineAudioContext(ch,Math.max(1,Math.min(Math.floor(C.MAX/ch),Math.floor(a.duration*rate))),rate),node=ctx.createBufferSource();
+  node.buffer=a;node.connect(ctx.destination);node.start();a=await ctx.startRendering();
+ }
  const data=Array.from({length:ch},(_,i)=>a.getChannelData(i).slice());decodedCache={file:f,data,rate};return decodedCache;
 }
 $('convert').onclick=async()=>{if(busy||!$('audio').files.length)return;const f=$('audio').files[0],mode=$('method').value,count=Number($('precision').value),percent=Number($('retention').value);$('import').value='';clearResult();busy=true;controls();try{
