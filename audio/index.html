@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>音声・数式変換</title><style>body{font:16px monospace;margin:12px;max-width:760px}h1{font-size:20px;margin:0 0 16px}p{margin:10px 0}input,button,select{font:inherit;max-width:100%}button{margin:3px 4px 3px 0;padding:6px 8px}input[type=number]{width:70px}canvas{display:block;border:1px solid #999;width:100%;height:140px;box-sizing:border-box}pre{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid #999;padding:8px;max-height:180px;overflow:auto;font-size:13px}audio{display:block;width:100%;max-width:400px;margin:10px 0}label{font-size:14px}small{font-size:12px}</style></head>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>音声・数式変換</title><style>body{font:16px monospace;margin:12px;max-width:760px}h1{font-size:20px;margin:0 0 16px}p{margin:10px 0}input,button,select{font:inherit;max-width:100%}button{margin:3px 4px 3px 0;padding:6px 8px}input[type=number]{width:70px}canvas{display:block;border:1px solid #999;width:100%;height:140px;box-sizing:border-box}pre{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid #999;padding:8px;max-height:180px;overflow:auto;font-size:13px}.player{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}.player input[type=range]{flex:1;min-width:110px;max-width:380px}.volumes{display:flex;flex-wrap:wrap;gap:8px 16px;margin:8px 0}.volumes label{display:flex;align-items:center;gap:5px}.volumes input{width:100px}.volumes output{min-width:3ch}label{font-size:14px}small{font-size:12px}</style></head>
 <body><h1>音声 ⇄ 数式</h1>
 <p><input type="file" id="audio" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac"></p>
 <p><label>方式 <select id="method"><option value="auto">自動</option><option value="manual">式数指定</option><option value="fourier">フーリエ</option></select></label> <label>保存率％ <input id="retention" type="number" min="1" max="100" value="100"></label> <label id="setting" hidden>式数/区間 <input id="precision" type="number" min="1" max="1025" value="8"></label> <button id="convert" disabled>変換</button></p>
@@ -9,7 +9,8 @@
 <canvas id="wave" aria-label="波形グラフ"></canvas>
 <p><label>区間 <input id="block" type="number" min="0" value="0" disabled></label> <label>ch <select id="channel" disabled><option value="0">1</option></select></label></p>
 <pre id="equation">数式：未変換</pre>
-<label>再生 <select id="mode" disabled><option value="restored">復元音</option><option value="reference" disabled>原音なし</option></select></label>
-<audio id="play" controls preload="metadata"></audio>
+<label>再生 <select id="mode" disabled><option value="restored">復元音</option><option value="reference" disabled>原音なし</option><option value="both" disabled>同時再生</option></select></label>
+<div class="player"><button id="play" disabled>再生</button><input id="seek" type="range" min="0" max="0" step="0.001" value="0" aria-label="再生位置" disabled><span id="time">0:00 / 0:00</span></div>
+<div class="volumes"><label>復元音 <input id="restoredVolume" type="range" min="0" max="100" value="50" disabled><output id="restoredLevel">50%</output></label><label><span id="referenceLabel">原音</span> <input id="referenceVolume" type="range" min="0" max="100" value="50" disabled><output id="referenceLevel">50%</output></label></div>
 <button id="recover" disabled>欠損補完</button><button id="optimize" disabled>最適化</button><button id="json" disabled>数式保存 (.json)</button><button id="wav" disabled>音声保存 (.wav)</button>
-<script src="core.js"></script><script src="app.js"></script></body></html>
+<script src="core.js?v=9"></script><script src="app.js?v=9"></script></body></html>
