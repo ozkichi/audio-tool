@@ -1,2 +1,27 @@
-importScripts('core.js?v=10','codec.js?v=10','param.js?v=10');
-self.onmessage=({data:d})=>{try{const p=(v)=>postMessage({type:'progress',value:v});let model,restored,json,extra={};if(d.action==='optimize'){const o=d.model.format===WaveParam.FORMAT?WaveParam.optimize(d.model):WaveCodec.optimize(d.model);postMessage({type:'result',...o});return;}if(d.action==='param'){model=WaveParam.encode(d.channels,d.rate,d.n,d.mode,d.count,v=>p(v*.8),d.percent??100);restored=WaveParam.decode(model,v=>p(.8+v*.2));json=WaveParam.optimize(model).json;}else if(d.action==='encode'){model=WaveCore.encode(d.channels,d.rate,d.n,d.percent,v=>p(v*.75));model.retainedPercent=d.percent;restored=WaveCore.decode(model,v=>p(.75+v*.25));json=JSON.stringify(model);}else if(d.action==='repair'&&d.model.format===WaveParam.FORMAT){const {model:m,missing}=WaveParam.expand(d.model);if(!missing){postMessage({type:'result',repair:{blocks:0,coefficients:0,inferred:0,zero:0}});return;}const before=WaveParam.decode(m,()=>{},true),n=m.blockSize;let blocks=0,coefficients=0;const converted={format:WaveCore.FORMAT,formula:'recovered Fourier blocks',sampleRate:m.sampleRate,blockSize:n,length:m.length,channels:m.channels.map((row,c)=>row.map((b,i)=>{if(b===null){blocks++;return null;}if(b[1]===null)coefficients++;return WaveCore.encode([before[c].slice(i*n,Math.min(m.length,(i+1)*n))],m.sampleRate,n,100).channels[0][0];}))};const recovered=WaveCodec.repair(converted);model=recovered.model;restored=WaveCore.decode(model,p);extra={before,repair:{blocks,coefficients,inferred:0,zero:0}};json=JSON.stringify(model);}else if(d.action==='repair'){const o=WaveCodec.repair(d.model);model=o.model;restored=WaveCore.decode(model,v=>p(.5+v*.5));const before=WaveCore.decode(WaveCodec.baseline(d.model));extra={before,repair:{blocks:o.blocks,coefficients:o.coefficients,inferred:o.inferred,zero:o.zero}};json=JSON.stringify(model);}else if(d.model.format===WaveParam.FORMAT){const result=WaveParam.expand(d.model);if(result.missing){postMessage({type:'result',missing:result.missing});return;}model=result.model;restored=WaveParam.decode(model,p);json=WaveParam.optimize(model).json;}else{const result=WaveCodec.validateLoose(d.model);if(result.missing){postMessage({type:'result',missing:result.missing});return;}model=WaveCore.validate(result.model);restored=WaveCore.decode(model,p);json=JSON.stringify(d.model.format==='wave-formula/2'?d.model:model);}postMessage({type:'result',model,restored,json,...extra},restored.concat(extra.before||[]).map(x=>x.buffer));}catch(e){postMessage({type:'error',message:e.message});}};
+importScripts('core.js?v=11','codec.js?v=11','param.js?v=11');
+self.onmessage=({data:d})=>{try{
+const p=value=>postMessage({type:'progress',value});let model,restored,json,repaired=0;
+if(d.action==='param'){
+ model=WaveParam.encode(d.channels,d.rate,d.n,d.mode,d.count,v=>p(v*.8),d.percent??100);
+ restored=WaveParam.decode(model,v=>p(.8+v*.2));json=WaveParam.optimize(model).json;
+}else if(d.action==='encode'){
+ model=WaveCore.encode(d.channels,d.rate,d.n,d.percent,v=>p(v*.75));model.retainedPercent=d.percent;
+ restored=WaveCore.decode(model,v=>p(.75+v*.25));json=WaveCodec.optimize(model).json;
+}else if(d.action==='decode'&&d.model?.format===WaveParam.FORMAT){
+ const result=WaveParam.expand(d.model);model=result.model;repaired=result.missing;
+ if(repaired){
+  const hasMissingBlocks=model.channels.some(row=>row.some(b=>b===null));
+  if(hasMissingBlocks){
+   const before=WaveParam.decode(model,()=>{},true),n=model.blockSize;
+   const converted={format:WaveCore.FORMAT,formula:'recovered Fourier blocks',sampleRate:model.sampleRate,blockSize:n,length:model.length,channels:model.channels.map((row,c)=>row.map((b,i)=>b===null?null:WaveCore.encode([before[c].slice(i*n,Math.min(model.length,(i+1)*n))],model.sampleRate,n,100).channels[0][0]))};
+   model=WaveCodec.repair(converted).model;restored=WaveCore.decode(model,p);json=WaveCodec.optimize(model).json;
+  }else{
+   model.channels=model.channels.map(row=>row.map(b=>[b[0],b[1]??'']));model.recovery={blocks:0,coefficients:repaired,inferred:0,method:'estimated'};restored=WaveParam.decode(model,p);json=WaveParam.optimize(model).json;
+  }
+ }else{restored=WaveParam.decode(model,p);json=WaveParam.optimize(model).json;}
+}else if(d.action==='decode'){
+ const result=WaveCodec.validateLoose(d.model);repaired=result.missing;
+ model=repaired?WaveCodec.repair(result.model).model:WaveCore.validate(result.model);restored=WaveCore.decode(model,p);json=WaveCodec.optimize(model).json;
+}else throw Error('未対応の操作です');
+postMessage({type:'result',model,restored,json,repaired},restored.map(x=>x.buffer));
+}catch(e){postMessage({type:'error',message:e.message});}};
