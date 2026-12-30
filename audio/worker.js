@@ -1,6 +1,7 @@
-importScripts('core.js?v=12','codec.js?v=12','param.js?v=12');
+importScripts('core.js?v=13','codec.js?v=13','param.js?v=13');
 self.onmessage=({data:d})=>{try{
 const p=value=>postMessage({type:'progress',value});let model,restored,json,repaired=0;
+if(d.action==='flac'){const bytes=WaveCore.flac(d.channels,d.rate,p);postMessage({type:'result',bytes},[bytes.buffer]);return;}
 if(d.action==='param'){
  model=WaveParam.encode(d.channels,d.rate,d.n,d.mode,d.count,v=>p(v*.8),d.percent??100);
  restored=WaveParam.decode(model,v=>p(.8+v*.2));json=WaveParam.optimize(model).json;

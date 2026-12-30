@@ -3,7 +3,7 @@
 <body><h1>音声 ⇄ 数式</h1>
 <p><input type="file" id="audio" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac"></p>
 <p><label>方式 <select id="method"><option value="auto">自動</option><option value="manual">式数指定</option><option value="fourier">フーリエ</option></select></label> <label>保存率％ <input id="retention" type="number" min="1" max="100" value="100"></label> <label id="setting" hidden>式数/区間 <input id="precision" type="number" min="1" max="1025" value="8"></label> <button id="convert" disabled>変換</button></p>
-<p><label>数式読込 <input type="file" id="import" accept=".json,application/json"></label></p>
+<p><label>数式読込 <input type="file" id="import" accept=".json,.gz,application/json,application/gzip"></label></p>
 <button id="clear" disabled>選択解除</button>
 <p id="status" role="status">音声または数式ファイルを選択。</p>
 <canvas id="wave" aria-label="波形グラフ"></canvas>
@@ -12,5 +12,6 @@
 <label>再生 <select id="mode" disabled><option value="restored">復元音</option><option value="reference" disabled>原音なし</option><option value="both" disabled>同時再生</option></select></label>
 <div class="player"><button id="play" disabled>再生</button><input id="seek" type="range" min="0" max="0" step="0.001" value="0" aria-label="再生位置" disabled><span id="time">0:00 / 0:00</span></div>
 <div class="volumes"><label>復元音 <input id="restoredVolume" type="range" min="0" max="100" value="50" disabled><output id="restoredLevel">50%</output></label><label><span id="referenceLabel">原音</span> <input id="referenceVolume" type="range" min="0" max="100" value="50" disabled><output id="referenceLevel">50%</output></label></div>
-<button id="json" disabled>数式保存 (.json)</button><button id="wav" disabled>音声保存 (.wav)</button>
-<script src="core.js?v=12"></script><script src="app.js?v=12"></script></body></html>
+<p><select id="formulaFormat" aria-label="数式保存形式"><option value="json">JSON</option><option value="gzip">圧縮JSON (.gz)</option></select> <button id="json" disabled>数式保存</button></p>
+<p><select id="audioFormat" aria-label="音声保存形式"><option value="flac">FLAC (可逆圧縮)</option><option value="wav">WAV</option></select> <button id="wav" disabled>音声保存</button></p>
+<script src="core.js?v=13"></script><script src="app.js?v=13"></script></body></html>
