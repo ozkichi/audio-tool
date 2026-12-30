@@ -1,14 +1,14 @@
-importScripts('core.js?v=13r2','codec.js?v=13r2','param.js?v=13r2');
+importScripts('core.js?v=13r3','codec.js?v=13r3','param.js?v=13r3');
 self.onmessage=({data:d})=>{try{
 const p=value=>postMessage({type:'progress',value});let model,restored,json,repaired=0;
 if(d.action==='flac'){const bytes=WaveCore.flac(d.channels,d.rate,p);postMessage({type:'result',bytes},[bytes.buffer]);return;}
-if(d.action==='param'){
- model=WaveParam.encode(d.channels,d.rate,d.n,d.mode,d.count,v=>p(v*.8),d.percent??100);
+if(d.action==='param'||d.action==='encode'&&d.percent===100){
+ model=WaveParam.encode(d.channels,d.rate,d.n,d.mode||'fourier',d.count||0,v=>p(v*.8),d.percent??100);
  restored=WaveParam.decode(model,v=>p(.8+v*.2));json=WaveParam.optimize(model).json;
 }else if(d.action==='encode'){
  model=WaveCore.encode(d.channels,d.rate,d.n,d.percent,v=>p(v*.75));model.retainedPercent=d.percent;
  restored=WaveCore.decode(model,v=>p(.75+v*.25));json=WaveCodec.optimize(model).json;
-}else if(d.action==='decode'&&d.model?.format===WaveParam.FORMAT){
+}else if(d.action==='decode'&&[WaveParam.FORMAT,WaveParam.EXACT_FORMAT].includes(d.model?.format)){
  const result=WaveParam.expand(d.model);model=result.model;repaired=result.missing;
  if(repaired){
   const hasMissingBlocks=model.channels.some(row=>row.some(b=>b===null));

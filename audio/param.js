@@ -1,7 +1,7 @@
 (function(root){
 'use strict';
 const C=typeof module==='object'&&module.exports?require('./core.js'):root.WaveCore;
-const FORMAT='wave-formula/3',TAU=2*Math.PI;
+const FORMAT='wave-formula/3',EXACT_FORMAT='wave-formula/4',TAU=2*Math.PI;
 function quant(x){x=Math.max(-1,Math.min(1,x));return Math.round(x*(x<0?32768:32767));}
 function unquant(y){return y/(y<0?32768:32767);}
 function rounded(x){return Number(x.toPrecision(11));}
@@ -32,12 +32,54 @@ if(auto){return best;}
 const a=atoms.concat(fftAtoms(r,Math.max(0,count-atoms.length))),b=fftAtoms(y,count);
 const error=atoms=>{const p=evaluate(atoms,n,x.length);let e=0;for(let i=0;i<x.length;i++)e+=(x[i]-p[i])**2;return e;};return [error(a)<=error(b)?a:b,''];
 }
+// A complete real Fourier series, with coefficients only (no sample residual).
+// Packed order: DC, Nyquist, Re(1), Im(1), ..., Re(N/2-1), Im(N/2-1),
+// normalized by N. Float32 coefficients are verified against every PCM16
+// sample, and Float64 is used only if necessary.
+function packedSpectrum(re,im,n,wide=false){
+ const size=wide?8:4,bytes=new Uint8Array(n*size),v=new DataView(bytes.buffer);
+ const write=(i,x)=>wide?v.setFloat64(i*size,x,true):v.setFloat32(i*size,x,true);
+ write(0,re[0]/n);write(1,re[n/2]/n);
+ for(let k=1;k<n/2;k++){write(2*k,re[k]/n);write(2*k+1,im[k]/n);}
+ return (wide?'f64:':'f32:')+bytes64(bytes);
+}
+function unpackSpectrum(text,n){
+ const wide=text.startsWith('f64:'),size=wide?8:4,bytes=from64(text.slice(4));
+ if(bytes.length!==n*size)throw Error('フーリエ係数の長さが不正です');
+ const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),re=new Float64Array(n),im=new Float64Array(n);
+ const read=i=>{const x=wide?v.getFloat64(i*size,true):v.getFloat32(i*size,true);if(!Number.isFinite(x)||Math.abs(x)>2)throw Error('フーリエ係数が不正です');return x*n;};
+ re[0]=read(0);re[n/2]=read(1);
+ for(let k=1;k<n/2;k++){re[k]=re[n-k]=read(2*k);im[k]=read(2*k+1);im[n-k]=-im[k];}
+ C.fft(re,im,true);return re;
+}
+function validPacked(a,n){
+ if(typeof a!=='string'||!(/^(f32|f64):/.test(a)))return false;
+ const size=a.startsWith('f64:')?8:4;
+ return a.length===4+4*Math.ceil(n*size/3)&&/^[A-Za-z0-9+/]+={0,2}$/.test(a.slice(4));
+}
+function exactBlock(x,n,count){
+ const q=Int32Array.from(x,quant),y=new Float64Array(n);for(let i=0;i<q.length;i++)y[i]=unquant(q[i]);
+ const equal=p=>{for(let i=0;i<q.length;i++)if(quant(p[i])!==q[i])return false;return true;};
+ // Prefer a tiny analytic equation if it is already exactly sufficient.
+ const zero=energy(y)===0;if(zero)return [[],''];
+ const line=[['l',0,0,rounded(x[0]),rounded(x.length>1?(x[x.length-1]-x[0])*n/(x.length-1):0)]];
+ if(equal(evaluate(line,n,x.length)))return [line,''];
+ const re=Float64Array.from(y),im=new Float64Array(n);C.fft(re,im);
+ const atoms=[];let power=0,peakPower=0;
+ for(let k=0;k<=n/2;k++){const special=k===0||k===n/2,factor=(special?1:2)/n,A=re[k]*factor,B=special?0:-im[k]*factor,p=A*A+B*B;power+=p;peakPower=Math.max(peakPower,p);if(p>0)atoms.push(['s',k,0,rounded(A),rounded(B)]);}
+ atoms.sort((a,b)=>(b[3]**2+b[4]**2)-(a[3]**2+a[4]**2));
+ const small=atoms.slice(0,Math.max(1,Math.min(count||4,16)));
+ if(equal(evaluate(small,n,x.length)))return [small,''];
+ if(peakPower>power*.96){const fit=encodeBlock(x,n,Math.min(count||4,4),false)[0];if(equal(evaluate(fit,n,x.length)))return [fit,''];}
+ let packed=packedSpectrum(re,im,n);if(!equal(unpackSpectrum(packed,n))){packed=packedSpectrum(re,im,n,true);if(!equal(unpackSpectrum(packed,n)))throw Error('100%復元検証に失敗しました');}
+ return [packed,''];
+}
 function validAtom(a,n){return Array.isArray(a)&&a.length===5&&['l','s','d','c'].includes(a[0])&&a.slice(1).every(Number.isFinite)&&a[1]>=0&&a[1]<=n/2&&Math.abs(a[2])<=n&&Math.abs(a[3])<=100&&Math.abs(a[4])<=100&&(a[0]!=='d'||Math.abs(a[2])<=8);}
-function expand(m){if(!m||m.format!==FORMAT||![256,512,1024,2048,4096,8192].includes(m.blockSize)||!Number.isInteger(m.sampleRate)||m.sampleRate<8000||m.sampleRate>96000||!Number.isInteger(m.length)||m.length<1||!Array.isArray(m.channels)||m.channels.length<1||m.channels.length>2||m.length*m.channels.length>C.MAX)throw Error('適応数式データが不正です');const n=m.blockSize,total=Math.ceil(m.length/n);
+function expand(m){if(!m||![FORMAT,EXACT_FORMAT].includes(m.format)||m.format===EXACT_FORMAT&&m.retainedPercent!==100||![256,512,1024,2048,4096,8192].includes(m.blockSize)||!Number.isInteger(m.sampleRate)||m.sampleRate<8000||m.sampleRate>96000||!Number.isInteger(m.length)||m.length<1||!Array.isArray(m.channels)||m.channels.length<1||m.channels.length>2||m.length*m.channels.length>C.MAX)throw Error('適応数式データが不正です');const n=m.blockSize,total=Math.ceil(m.length/n);
 let rows=m.channels;if(rows.some(a=>!Array.isArray(a)||a.length!==total))throw Error('区間数が不正です');
 if(m.dictionary){if(!Array.isArray(m.dictionary)||m.dictionary.length>total*rows.length)throw Error('辞書不正');rows=rows.map(row=>row.map(i=>{if(i===null)return null;if(!Number.isInteger(i)||i<0||i>=m.dictionary.length)throw Error('辞書参照不正');return m.dictionary[i];}));}
-let missing=0;for(const row of rows)for(const block of row){if(block===null){missing++;continue;}if(!Array.isArray(block)||block.length!==2||!Array.isArray(block[0])||block[0].length>n/2+1||block[0].some(a=>!validAtom(a,n)))throw Error('数式成分が不正です');if(block[1]===null)missing++;else if(typeof block[1]!=='string')throw Error('残差形式不正');}
-return{model:{format:FORMAT,formula:'u = local sample / N; atom [type,f,d,A,B]: s=A cos(2πfu)+B sin(2πfu); c uses f*u+d*u²/2; d uses exp(-d*u)*sin/cos; l=A+B*u; r=PCM16 prediction residual (base64 varint).',sampleRate:m.sampleRate,blockSize:n,length:m.length,channels:rows,mode:m.mode==='auto'?'auto':'manual',...(Number.isInteger(m.retainedPercent)&&m.retainedPercent>=1&&m.retainedPercent<=100?{retainedPercent:m.retainedPercent}:{}),...(m.recovery&&Number.isInteger(m.recovery.blocks)&&Number.isInteger(m.recovery.coefficients)&&Number.isInteger(m.recovery.inferred)?{recovery:{blocks:m.recovery.blocks,coefficients:m.recovery.coefficients,inferred:m.recovery.inferred,method:'estimated'}}:{})},missing};}
+let missing=0;for(const row of rows)for(const block of row){if(block===null){missing++;continue;}if(!Array.isArray(block)||block.length!==2||!(Array.isArray(block[0])&&block[0].length<=n/2+1&&block[0].every(a=>validAtom(a,n))||m.format===EXACT_FORMAT&&validPacked(block[0],n)))throw Error('数式成分が不正です');if(block[1]===null)missing++;else if(typeof block[1]!=='string'||m.format===EXACT_FORMAT&&block[1]!=='')throw Error('残差形式不正');}
+return{model:{format:m.format,formula:m.format===EXACT_FORMAT?'u = local sample / N; x(u) = DC + Nyquist cos(πNu) + Σ 2[Re(k)cos(2πku) - Im(k)sin(2πku)]; f32/f64 packed normalized Fourier coefficients, little-endian [DC, Nyquist, Re1, Im1, ...]; no residual; round to PCM16. For manual mode groupCount divides the frequency components into contiguous groups of equal index ranges, each one summed formula; no coefficients omitted. Analytic atoms [type,f,d,A,B] as in wave-formula/3.':'u = local sample / N; atom [type,f,d,A,B]: s=A cos(2πfu)+B sin(2πfu); c uses f*u+d*u²/2; d uses exp(-d*u)*sin/cos; l=A+B*u; r=PCM16 prediction residual (base64 varint).',sampleRate:m.sampleRate,blockSize:n,length:m.length,channels:rows,mode:m.mode==='auto'?'auto':m.mode==='fourier'?'fourier':'manual',...(m.format===EXACT_FORMAT&&m.mode==='manual'&&Number.isInteger(m.groupCount)&&m.groupCount>=1&&m.groupCount<=n/2+1?{groupCount:m.groupCount}:{}),...(Number.isInteger(m.retainedPercent)&&m.retainedPercent>=1&&m.retainedPercent<=100?{retainedPercent:m.retainedPercent}:{}),...(m.recovery&&Number.isInteger(m.recovery.blocks)&&Number.isInteger(m.recovery.coefficients)&&Number.isInteger(m.recovery.inferred)?{recovery:{blocks:m.recovery.blocks,coefficients:m.recovery.coefficients,inferred:m.recovery.inferred,method:'estimated'}}:{})},missing};}
 // The requested count is the upper limit at 100%; retention also reduces
 // coefficient precision, so even a single retained atom can get smaller.
 function reducePrecision(atoms,percent){
@@ -46,7 +88,7 @@ function reducePrecision(atoms,percent){
  const amp=x=>Number(x.toPrecision(digits)),freq=x=>Number(x.toFixed(freqDigits));
  return atoms.map(([kind,f,d,A,B])=>[kind,freq(f),freq(d),amp(A),amp(B)]).filter(a=>a[3]!==0||a[4]!==0);
 }
-function encode(channels,rate,n,mode,count,progress=()=>{},percent=100){if(![2048].includes(n)||!Number.isInteger(rate)||channels.length<1||channels.length>2||!channels[0].length||channels[0].length*channels.length>C.MAX||channels.some(a=>a.length!==channels[0].length))throw Error('入力上限を超えました');if(!Number.isInteger(percent)||percent<1||percent>100)throw Error('保存率は1〜100%');if(!['auto','manual'].includes(mode)||mode==='manual'&&(!Number.isInteger(count)||count<1||count>n/2+1))throw Error('数式設定が不正です');const length=channels[0].length,total=Math.ceil(length/n),rows=[],auto=mode==='auto',limit=auto?0:Math.max(1,Math.ceil(count*percent/100));let done=0;for(const x of channels){const row=[];for(let i=0;i<total;i++){const part=x.subarray(i*n,Math.min(x.length,(i+1)*n));const best=encodeBlock(part,n,limit,auto);
+function encode(channels,rate,n,mode,count,progress=()=>{},percent=100){if(![2048].includes(n)||!Number.isInteger(rate)||channels.length<1||channels.length>2||!channels[0].length||channels[0].length*channels.length>C.MAX||channels.some(a=>a.length!==channels[0].length))throw Error('入力上限を超えました');if(!Number.isInteger(percent)||percent<1||percent>100)throw Error('保存率は1〜100%');if(!['auto','manual','fourier'].includes(mode)||mode==='manual'&&(!Number.isInteger(count)||count<1||count>n/2+1))throw Error('数式設定が不正です');const length=channels[0].length,total=Math.ceil(length/n),rows=[],auto=mode==='auto',limit=auto?0:Math.max(1,Math.ceil(count*percent/100));let done=0;for(const x of channels){const row=[];for(let i=0;i<total;i++){const part=x.subarray(i*n,Math.min(x.length,(i+1)*n));if(percent===100){row.push(exactBlock(part,n,count));if(++done%8===0)progress(done/(total*channels.length));continue;}const best=encodeBlock(part,n,limit,auto);
 if(auto&&percent<100){
   // Budget against the actual lossless block size. Do not keep its exact
   // residual at lower retention: otherwise noisy material stays PCM-sized.
@@ -58,8 +100,8 @@ if(auto&&percent<100){
   const error=a=>{const p=evaluate(a,n,part.length);let e=0;for(let j=0;j<part.length;j++)e+=(part[j]-p[j])**2;return e;};
   const chosen=candidates.reduce((a,b)=>error(b)<error(a)?b:a);
   row.push([chosen,'']);
-}else row.push(auto?best:[reducePrecision(best[0],percent),'']);if(++done%8===0)progress(done/(total*channels.length));}rows.push(row);}progress(1);return expand({format:FORMAT,sampleRate:rate,blockSize:n,length,channels:rows,mode,retainedPercent:percent}).model;}
-function decode(m,progress=()=>{},allowMissing=false){const v=expand(m);if(v.missing&&!allowMissing)throw Error('欠損があります');m=v.model;const n=m.blockSize,total=Math.ceil(m.length/n);let done=0;return m.channels.map(row=>{const y=new Float32Array(m.length);for(let i=0;i<total;i++){const block=row[i]||[[],''],len=Math.min(n,m.length-i*n),x=evaluate(block[0],n,len),r=residualDecode(block[1]||'',len);for(let k=0;k<len;k++){const z=quant(x[k])+r[k];if(z< -32768||z>32767)throw Error('残差の復元値が範囲外です');y[i*n+k]=m.mode==='auto'||block[1]?unquant(z):x[k];}if(++done%16===0)progress(done/(total*m.channels.length));}progress(1);return y;});}
+}else row.push(auto?best:[reducePrecision(best[0],percent),'']);if(++done%8===0)progress(done/(total*channels.length));}rows.push(row);}progress(1);return expand({format:percent===100?EXACT_FORMAT:FORMAT,sampleRate:rate,blockSize:n,length,channels:rows,mode,retainedPercent:percent,...(percent===100&&mode==='manual'?{groupCount:count}:{})}).model;}
+function decode(m,progress=()=>{},allowMissing=false){const v=expand(m);if(v.missing&&!allowMissing)throw Error('欠損があります');m=v.model;const n=m.blockSize,total=Math.ceil(m.length/n);let done=0;return m.channels.map(row=>{const y=new Float32Array(m.length);for(let i=0;i<total;i++){const block=row[i]||[[],''],len=Math.min(n,m.length-i*n),x=typeof block[0]==='string'?unpackSpectrum(block[0],n):evaluate(block[0],n,len),r=residualDecode(block[1]||'',len);for(let k=0;k<len;k++){const z=quant(x[k])+r[k];if(z< -32768||z>32767)throw Error('残差の復元値が範囲外です');y[i*n+k]=m.format===EXACT_FORMAT||m.mode==='auto'||block[1]?unquant(z):x[k];}if(++done%16===0)progress(done/(total*m.channels.length));}progress(1);return y;});}
 function optimize(m){m=expand(m).model;const dict=[],seen=new Map,rows=m.channels.map(row=>row.map(b=>{const key=JSON.stringify(b);let i=seen.get(key);if(i===undefined){i=dict.length;dict.push(b);seen.set(key,i);}return i;})),p={...m,channels:rows,dictionary:dict};const a=JSON.stringify(m),b=JSON.stringify(p);return{json:a.length<=b.length?a:b};}
-const api={FORMAT,quant,unquant,encode,decode,expand,optimize,evaluate};if(typeof module==='object'&&module.exports)module.exports=api;else root.WaveParam=api;
+const api={FORMAT,EXACT_FORMAT,quant,unquant,encode,decode,expand,optimize,evaluate};if(typeof module==='object'&&module.exports)module.exports=api;else root.WaveParam=api;
 })(typeof self!=='undefined'?self:globalThis);
