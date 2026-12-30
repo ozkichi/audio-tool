@@ -1,4 +1,4 @@
-importScripts('core.js?v=13','codec.js?v=13','param.js?v=13');
+importScripts('core.js?v=13r2','codec.js?v=13r2','param.js?v=13r2');
 self.onmessage=({data:d})=>{try{
 const p=value=>postMessage({type:'progress',value});let model,restored,json,repaired=0;
 if(d.action==='flac'){const bytes=WaveCore.flac(d.channels,d.rate,p);postMessage({type:'result',bytes},[bytes.buffer]);return;}
